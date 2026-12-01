@@ -211,6 +211,7 @@ func TestNodeRestoreAt(t *testing.T) {
 					// tempdir might be backed by a filesystem that does not support
 					// extended attributes
 					nodePath = test.Name
+					skipIfXattrsUnsupported(t, ".", test.ExtendedAttributes[0])
 					defer func() {
 						_ = os.Remove(nodePath)
 					}()
@@ -262,6 +263,32 @@ func TestNodeRestoreAt(t *testing.T) {
 					"%v: xattrs don't match (%v != %v)", test.Name, test.ExtendedAttributes, n2.ExtendedAttributes)
 			})
 		}
+	}
+}
+
+// skipIfXattrsUnsupported skips the test if the filesystem containing dir does
+// not store extended attributes like attr. Restoring extended attributes on such
+// a filesystem silently does nothing, for example on tmpfs before Linux 6.6,
+// which does not support the user namespace.
+func skipIfXattrsUnsupported(t *testing.T, dir string, attr data.ExtendedAttribute) {
+	t.Helper()
+
+	f, err := os.CreateTemp(dir, "xattr-probe-")
+	rtest.OK(t, err)
+	probe := f.Name()
+	rtest.OK(t, f.Close())
+	defer func() {
+		_ = os.Remove(probe)
+	}()
+
+	all := func(string) bool { return true }
+	node := &data.Node{Type: data.NodeTypeFile, ExtendedAttributes: []data.ExtendedAttribute{attr}}
+	rtest.OK(t, nodeRestoreExtendedAttributes(node, probe, all))
+
+	restored := &data.Node{}
+	rtest.OK(t, nodeFillExtendedAttributes(restored, probe, false, t.Logf))
+	if len(restored.ExtendedAttributes) == 0 {
+		t.Skipf("filesystem at %q does not support extended attribute %q", dir, attr.Name)
 	}
 }
 
